@@ -35,6 +35,7 @@
 - Showcase：<https://a312ec934a6473a83.app.workbuddy.host/showcase/?sharecode=FZA5YIEIYZ>
 - 离线包：`/workspace/svg-studio-static.zip`（约 1.5 MB，解压后打开 `index.html`，资源为相对路径）
 - 在线部署产物：`/workspace/svg-studio/out`
+- Cloudflare Workers 部署：`wrangler.jsonc`（`name: web-svg`，`assets.directory: ./out`，`not_found_handling: 404-page`）；构建命令 `pnpm build`、部署命令 `npx wrangler deploy`；`wrangler` 已加入 devDependencies，`pnpm-workspace.yaml` 用 `allowBuilds` 允许 `esbuild`/`workerd` 安装脚本；本地可用 `pnpm build && pnpm exec wrangler deploy --dry-run` 验证。
 - `file://` 离线产物：`/workspace/svg-studio/offline`
 
 ---

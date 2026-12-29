@@ -65,6 +65,23 @@ The project is configured for **static export** (`output: "export"` in `next.con
 
 Metadata routes (`sitemap.ts`, `robots.ts`, `opengraph-image.tsx`) declare `export const dynamic = "force-static"` so they can be emitted at build time. Dynamic server routes such as Route Handlers are not compatible with static export.
 
+### Deploying to Cloudflare Workers (static assets)
+
+The repository includes `wrangler.jsonc`, which deploys the static `out/` directory as a Workers static-assets project named `web-svg` (no Worker script required). On Cloudflare **Workers & Pages → Connect to Git**, use:
+
+- Build command: `pnpm build`
+- Deploy command: `npx wrangler deploy`
+- Root directory: `/`
+
+`wrangler` is pinned in `devDependencies` so the deploy command uses the local CLI, and `pnpm-workspace.yaml` allows the `esbuild`/`workerd` install scripts it needs. For a manual deploy from this machine:
+
+```bash
+pnpm build
+pnpm exec wrangler deploy
+```
+
+Static assets are served with automatic trailing-slash handling; unknown routes fall back to the exported `404.html`.
+
 ## Project structure
 
 ```
