@@ -125,7 +125,7 @@
   - **Chat（默认）**：模型返回 `{ reply, patch }`；`patch` 只含变更字段。`applyAssistantPatch()` 支持 preset 基准（保当前画布尺寸）、仅改 family 时自动首个策展预设、`background: null` 移除背景、overrides，最终经 `patternConfigSchema` 校验。有效且产生变化时通过 editor store 新增的 `setPatternConfig()` 写入（预览与右侧控件实时同步），消息显示变更摘要与一步 Undo；`patch: null` 只回复文字不改配置。
   - **Generate mode（输入框下方开关）**：模型返回完整 `{ config }`；面板只显示格式化 JSON 代码块 + Copy + Apply to generator（不自动应用），Apply 后可 Undo；关闭开关恢复 Chat 并保留会话历史。
 - 前端：`src/components/editor/assistant-panel.tsx`（对话 log、示例提示词、输入框、Generate mode 开关、代码块、Copy/Apply/Undo、错误提示与 Retry）；`generator-editor.tsx` 仅 pattern 右侧卡片顶部增加 `Controls / AI assistant` pills tab（默认仍 Controls，旧测试保持通过）；复制 helper 抽到 `src/lib/editor/clipboard.ts` 并被两者复用。
-- 本地密钥：`.dev.vars`（已加入 `.gitignore`，**不提交**）包含 `DEEPSEEK_API_KEY`；生产需在 Cloudflare Worker 设置 Secret `DEEPSEEK_API_KEY`（未配置时接口返回 503 "AI assistant is not configured yet."，静态站仍正常）。
+- 本地密钥：`.dev.vars`（已加入 `.gitignore`，**不提交**）包含 `DEEPSEEK_API_KEY`；生产需在 Cloudflare Worker 设置**加密 Secret** `DEEPSEEK_API_KEY`（不要选明文“变量”：CI 每次 `wrangler deploy` 会清掉未写入 `wrangler.jsonc` `vars` 的明文变量；`wrangler.jsonc` 已加 `keep_vars: true` 兜底）。后台改完变量/Secret 后必须触发一次新部署（推代码或 Deployments → 重试部署）才生效；未生效时接口返回 503 "AI assistant is not configured yet."，静态站仍正常。
 - 测试从 321 增至 **348 项**（19 个文件）：新增 `src/lib/assistant/__tests__/patch.test.ts`（9）、`server.test.ts`（11，mock fetch 验证请求形状、重试与错误映射）、`src/components/editor/__tests__/assistant-panel.test.tsx`（7，jsdom 验证双模式、撤销、复制/应用、切换模式、错误重试、仅 Pattern 可用）。
 - 验证：`pnpm check`（348 tests）、`pnpm build`（31 页）、`pnpm exec wrangler deploy --dry-run`；本地 `wrangler dev` 以真实 DeepSeek key 测通 Chat 与 Generate（约 0.9s/次）；Chromium 1440/390/375/768/1024/1280/1920 QA（真实对话应用与撤销、控件同步、Generate 复制/应用/撤销、移动端真实对话、其它生成器回归、无 console 报错、无横向溢出）。
 

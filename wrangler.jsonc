@@ -2,6 +2,7 @@
   "name": "web-svg",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-29",
+  "keep_vars": true,
   "assets": {
     "directory": "./out",
     "binding": "ASSETS",

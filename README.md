@@ -75,7 +75,7 @@ The repository includes `wrangler.jsonc`, which deploys the static `out/` direct
 
 Runtime configuration (Workers → `web-svg` → Settings → Variables and Secrets):
 
-- `DEEPSEEK_API_KEY` — **required secret** for the AI assistant; never commit it or expose it to the browser.
+- `DEEPSEEK_API_KEY` — **required encrypted secret** for the AI assistant. Add it as a **Secret** (not a plain-text Variable): CI runs `wrangler deploy` on every push, which wipes plain-text variables that are not written into `wrangler.jsonc`'s `vars` (`keep_vars: true` is enabled as a safety net, but Secrets are still the right place for keys). Values added in the dashboard only take effect after a new deployment. Never commit the key or expose it to the browser.
 - `DEEPSEEK_MODEL` — optional, defaults to `deepseek-chat`.
 - `DEEPSEEK_BASE_URL` — optional, defaults to `https://api.deepseek.com`.
 
