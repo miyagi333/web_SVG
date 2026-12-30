@@ -2,7 +2,7 @@
 
 A free online SVG creative generator for designers, developers, indie hackers and content creators.
 
-This repository contains the **application foundation**, the **landing page**, the **SVG generation engine**, the **interactive editor UI**, **Pattern Studio** and the **style showcase**: four independent, deterministic generators written in pure TypeScript. Blob, Wave and Gradient each render in six art-directed styles (Minimal, Vibrant, Futuristic, Organic, Retro, Luxury), while Pattern Studio adds eight pattern families, 24 curated pattern presets, seamless tile output and SVG/PNG export.
+This repository contains the **application foundation**, the **landing page**, the **SVG generation engine**, the **interactive editor UI**, **Pattern Studio** and the **style showcase**: four independent, deterministic generators written in pure TypeScript. Blob, Wave and Gradient each render in six art-directed styles (Minimal, Vibrant, Futuristic, Organic, Retro, Luxury), while Pattern Studio adds eight pattern families, 24 curated pattern presets, seamless tile output, SVG/PNG export and an optional DeepSeek-powered AI assistant on its own `/api/assistant` route.
 
 ---
 
@@ -65,22 +65,31 @@ The project is configured for **static export** (`output: "export"` in `next.con
 
 Metadata routes (`sitemap.ts`, `robots.ts`, `opengraph-image.tsx`) declare `export const dynamic = "force-static"` so they can be emitted at build time. Dynamic server routes such as Route Handlers are not compatible with static export.
 
-### Deploying to Cloudflare Workers (static assets)
+### Deploying to Cloudflare Workers (static assets + AI route)
 
-The repository includes `wrangler.jsonc`, which deploys the static `out/` directory as a Workers static-assets project named `web-svg` (no Worker script required). On Cloudflare **Workers & Pages → Connect to Git**, use:
+The repository includes `wrangler.jsonc`, which deploys the static `out/` directory together with `worker/index.ts` as a Workers project named `web-svg`. The Worker handles `POST /api/assistant` for the Pattern Studio AI panel and forwards every other request to the static assets binding (`ASSETS`). On Cloudflare **Workers & Pages → Connect to Git**, use:
 
 - Build command: `pnpm build`
 - Deploy command: `npx wrangler deploy`
 - Root directory: `/`
 
-`wrangler` is pinned in `devDependencies` so the deploy command uses the local CLI, and `pnpm-workspace.yaml` allows the `esbuild`/`workerd` install scripts it needs. For a manual deploy from this machine:
+Runtime configuration (Workers → `web-svg` → Settings → Variables and Secrets):
+
+- `DEEPSEEK_API_KEY` — **required secret** for the AI assistant; never commit it or expose it to the browser.
+- `DEEPSEEK_MODEL` — optional, defaults to `deepseek-chat`.
+- `DEEPSEEK_BASE_URL` — optional, defaults to `https://api.deepseek.com`.
+
+Without the secret the static site still builds and runs; only AI requests return a clear “not configured” message.
+
+`wrangler` is pinned in `devDependencies` so the deploy command uses the local CLI, and `pnpm-workspace.yaml` allows the `esbuild`/`workerd` install scripts it needs. To run the full app (static pages + Worker) locally with a real model:
 
 ```bash
+printf 'DEEPSEEK_API_KEY=sk-...\n' > .dev.vars   # git-ignored
 pnpm build
-pnpm exec wrangler deploy
+pnpm exec wrangler dev
 ```
 
-Static assets are served with automatic trailing-slash handling; unknown routes fall back to the exported `404.html`.
+`pnpm dev` (Next.js dev server) has no Worker, so the AI panel will report that the endpoint is unavailable; use `wrangler dev` when testing AI. For a static-only deploy (no Worker) run `pnpm build` and upload `out/`, or use `pnpm export:offline` for the offline bundle — the AI panel is unavailable there. Static assets use automatic trailing-slash handling; unknown routes fall back to the exported `404.html`.
 
 ## Project structure
 
@@ -106,6 +115,8 @@ src/
 │   └── shared/                 # Logo, AppLink, GeneratorCard, PlaceholderPage, AccentSwatch
 ├── config/                     # Data, not markup: site, navigation, generator registry
 ├── lib/                        # cn(), metadata helpers, editor defaults/randomisers, showcase data
+│   ├── assistant/              # AI schemas, prompt, patch merge, DeepSeek handler, browser client
+│   └── editor/                 # exports (SVG/PNG), clipboard helper, config helpers, tests
 ├── engine/                     # Pure SVG generation engine (no React imports)
 │   ├── types.ts                # SvgGenerator / GeneratorEngine interfaces + defineGenerator
 │   ├── random.ts               # Seeded PRNG (mulberry32 + Murmur3 hash)
@@ -121,7 +132,9 @@ src/
 │   │                                    # and presets.ts (family metadata, palettes, 24 presets)
 │   └── __tests__/              # Vitest suites (output, styles, determinism, validation, edges)
 ├── schemas/                    # Zod contracts for everything in config/
-└── store/                      # Zustand stores (UI state, preferences, editor configs)
+└── store/                      # Zustand stores (editor configs + Pattern Studio AI chat)
+worker/
+└── index.ts                    # Cloudflare Worker: POST /api/assistant + static ASSETS fallback
 scripts/
 ├── make-offline.mjs            # Copies out/ → offline/ with relative paths for file://
 └── serve-static.mjs            # Minimal static server for `pnpm start`
@@ -201,9 +214,20 @@ Pattern Studio lives inside the existing `pattern` generator, so it reuses the s
 - **PNG export** (`src/lib/editor/export.ts`): `svgToPngBlob(svg, width, height)` rasterises the current SVG in the browser via `Blob` → `Image` → `<canvas>`, so no server or external service is involved. SVG export, copy and download keep using the existing blob-based flow.
 - **Editor actions**: Randomize preserves the selected family (and preset), Reset restores the selected preset's defaults, the seed field stays deterministic, and family switching applies that family's first preset while preserving canvas size.
 
+### AI assistant (Pattern Studio)
+
+The assistant is available only inside Pattern Studio and runs through a same-origin Cloudflare Worker; no API key ever reaches the browser.
+
+- **Endpoint** (`worker/index.ts` + `src/lib/assistant/server.ts`): `POST /api/assistant` accepts `{ mode, messages, config }`, validates it with Zod, enforces size/message limits (128 KB body, max 20 messages) and a 25 s timeout, calls DeepSeek Chat Completions with `response_format: { type: "json_object" }` and a catalogue of the 8 families, 24 presets and 12 palettes, then validates the JSON reply. Invalid model output is retried once with correction feedback; model/preset constraints are checked with the same schemas as the editor.
+- **Two modes** (`src/lib/assistant/schema.ts`, `src/lib/assistant/patch.ts`):
+  - **Chat** (default): the model returns `{ reply, patch }`. Patches contain only changed fields (preset, family, colours, background, spacing, scale, density, rotation, complexity, tile, canvas, seed). `applyAssistantPatch()` starts from a curated preset when one is given, switches to the family's first preset when only the family changes, treats `background: null` as transparent, validates through `patternConfigSchema`, and returns human-readable change lines. Valid patches apply to the editor store (preview + controls update live) with one-step Undo. `patch: null` answers questions without touching the config.
+  - **Generate mode** (switch under the chat input): the model returns `{ config }` as a complete `PatternConfig`. The panel shows formatted JSON only — Copy copies it to the clipboard, and Apply to generator (with Undo) is the only way it changes the preview. Turning the switch off restores chat with the history intact.
+- **Editor UI** (`src/components/editor/assistant-panel.tsx`, `src/store/assistant-store.ts`): Pattern Studio's right card gains a `Controls / AI assistant` tab switch. The panel includes example prompts, the message log, input, the `Generate mode` switch, change summaries, Copy/Apply/Undo and an inline error with Retry. No anonymous quota or IP check is enforced in this first version (by product decision); request size, message length and upstream timeout limits remain.
+- **Configuration**: `DEEPSEEK_API_KEY` is a Worker secret (`.dev.vars` locally, git-ignored); `DEEPSEEK_MODEL` and `DEEPSEEK_BASE_URL` are optional overrides.
+
 ### Tests
 
-`pnpm test` runs Vitest over `src/engine/__tests__` (223 tests) plus the editor, store and showcase suites (98 tests) — **321 tests** in total — covering:
+`pnpm test` runs Vitest over `src/engine/__tests__` (223 tests) plus the editor, store, showcase and assistant suites (125 tests) — **348 tests** in total — covering:
 
 - **Valid SVG output** — every document is checked for `xmlns`, size, `viewBox`, well-formed XML tags, unique ids, resolved `url(#…)` references and no `NaN`/`undefined` leaks.
 - **Deterministic generation** — identical seed + config yields identical markup across runs; numeric and string seeds match; all 24 presets are deterministic and distinct per style.
@@ -211,6 +235,7 @@ Pattern Studio lives inside the existing `pattern` generator, so it reuses the s
 - **Configuration validation** — out-of-range values, malformed colours, missing palettes, unsorted gradient stops and unknown enum values all fail with field-level Zod issues.
 - **Edge cases** — minimum canvas, maximum complexity/layers, zero amplitude, oversized amplitudes, 360° rotation, single-colour palettes, alpha hex colours.
 - **Pattern Studio** — all 8 families produce valid, deterministic and mutually distinct output with isolated id namespaces; seeds, palettes, background/transparency, scale, spacing, density, rotation, complexity and tile mode are exercised; all 24 presets validate, render and stay distinct; the palette catalogue is complete.
+- **AI assistant** — patch schema/merge behaviour (preset base, family switch, transparent background, rejections), Worker request validation, DeepSeek payload shape, JSON retry loop and error mapping with a mocked fetch, plus jsdom panel flows (chat apply/undo, Generate mode copy/apply, mode toggling, error Retry, history handling).
 
 ## Editor UI
 
@@ -222,8 +247,9 @@ Pattern Studio lives inside the existing `pattern` generator, so it reuses the s
 - **Style picker** — `StylePicker` shows all six curated styles at the top of the controls panel. Switching style applies that style's preset while preserving the current canvas size and seed; `setStyle` goes through `applyStylePreset()` and Zod validation.
 - **Control order** — Style → Colours (plus the curated `PalettePicker` for Pattern Studio) → Background → Canvas size → main generator parameters → Advanced settings (collapsible group) → Seed. Shared primitives live in `controls.tsx` (`RangeControl`, `ColorListControl`, `PalettePicker`, `AdvancedSection`, …); `CanvasControls`, `BlobControls`, `WaveControls`, `GradientControls` and `PatternControls` are split into primary and advanced parts.
 - **Pattern Studio controls** — family picker (8 swatch tiles), preset cards with engine-rendered SVG thumbnails, Scale/Density/Spacing, and Rotation/Complexity/Seamless tile under Advanced settings.
+- **Pattern Studio AI assistant** — Pattern Studio's controls card has a `Controls / AI assistant` tab switch; the AI tab hosts the chat panel, `Generate mode` switch (below the input), change summaries with Undo, copyable/applyable generated JSON and inline Retry on errors.
 - **Actions** — Randomize generates a new composition from a fresh seed while preserving the selected style (and, for Pattern Studio, the selected family); Reset restores the current style preset or selected Pattern Studio preset; Copy SVG, Download SVG and Download PNG write the current output. PNG export reports an inline error if the browser cannot rasterise the SVG.
-- **Tests** — `src/lib/editor/__tests__` (defaults, style presets, randomiser validity), `src/store/__tests__` (store validation/isolation, style switching, style-preserving randomize/reset), `src/components/editor/__tests__` (jsdom integration: live preview, style switching, controls, randomize/reset, clipboard) and `src/lib/__tests__/showcase.test.ts` (showcase coverage and validity).
+- **Tests** — `src/lib/editor/__tests__` (defaults, style presets, randomiser validity), `src/store/__tests__` (store validation/isolation, style switching, style-preserving randomize/reset), `src/components/editor/__tests__` (jsdom integration: live preview, style switching, controls, randomize/reset, clipboard, AI assistant panel) and `src/lib/__tests__/showcase.test.ts` (showcase coverage and validity); `src/lib/assistant/__tests__/` covers AI wiring.
 
 ## Showcase
 

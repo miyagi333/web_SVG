@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 
-import type { GeneratorId, StyleId } from "@/engine";
+import { patternConfigSchema, type GeneratorId, type PatternConfig, type StyleId } from "@/engine";
 import {
   applyPatternPreset,
   applyStylePreset,
@@ -25,6 +25,7 @@ type EditorState = {
   updateConfig: <K extends GeneratorId>(id: K, patch: Partial<GeneratorConfigMap[K]>) => void;
   setStyle: (id: GeneratorId, style: StyleId) => void;
   applyPatternPreset: (presetId: string) => void;
+  setPatternConfig: (config: PatternConfig) => void;
   randomize: (id: GeneratorId) => void;
   reset: (id: GeneratorId) => void;
   resetAll: () => void;
@@ -80,6 +81,19 @@ export const useEditorStore = create<EditorState>()((set) => ({
         configs: {
           ...state.configs,
           pattern: next,
+        } as GeneratorConfigMap,
+      };
+    }),
+  setPatternConfig: (config) =>
+    set((state) => {
+      const parsed = patternConfigSchema.safeParse(config);
+      if (!parsed.success) {
+        return state;
+      }
+      return {
+        configs: {
+          ...state.configs,
+          pattern: parsed.data,
         } as GeneratorConfigMap,
       };
     }),

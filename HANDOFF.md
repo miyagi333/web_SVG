@@ -1,7 +1,7 @@
 # SVG Studio — 项目交接与上下文整理
 
 > 用途：本窗口上下文过长，开新对话时用本文档快速恢复项目全貌。  
-> 最近一次整理：2026-12-26（已迁移到 GitHub 仓库）  
+> 最近一次整理：2026-12-30（已接入 Pattern Studio AI 助手）  
 > GitHub 仓库：<https://github.com/miyagi333/web_SVG>（`main` 分支；换云电脑时先 clone 下来再继续）  
 > 项目目录：`/workspace/svg-studio`  
 > 交流语言：默认简体中文；工作风格：先检查架构再实现、不重写整个项目、保留旧功能与测试、如实汇报验证结果。
@@ -13,11 +13,11 @@
 ```text
 继续开发 SVG Studio。代码仓库：https://github.com/miyagi333/web_SVG（公开仓库，main 分支）。如果当前环境还没有代码，先 clone 到 /workspace/svg-studio：git clone https://github.com/miyagi333/web_SVG.git /workspace/svg-studio，然后在项目目录运行 pnpm install；如果代码已在本地，直接读它。接着读 /workspace/svg-studio/HANDOFF.md 了解项目全貌、已完成任务、代码结构和发布流程。
 
-当前基线：Task 6（用户称 Task 5：编辑器 UI 精修 + Pattern Studio 集成）已完成并通过 pnpm check（321 项测试）/ build / 浏览器 QA；此前 Task 5 的视觉系统（6 风格 + 24 套预设 + /showcase）保持不变。
+当前基线：Task 7（Pattern Studio AI 助手，DeepSeek，经 Cloudflare Worker 同源 `/api/assistant`）已完成并通过 pnpm check（348 项测试）/ build / 本地 wrangler dev 真实模型 / Chromium QA；Task 6 的编辑器 UI 精修 + Pattern Studio 与 Task 5 的视觉系统保持不变。
 
 约束：
 - 只用 pnpm（不要用 npm install）；Next.js 静态导出（output: "export", trailingSlash: true, typedRoutes）；全部生成保持纯客户端/构建时，不接外部 API 或付费服务。
-- 保留已有功能与全部 321 项测试；改代码前先检查现有架构；优先视觉质量而不是增加控制项。
+- 保留已有功能与全部 348 项测试；改代码前先检查现有架构；优先视觉质量而不是增加控制项。
 - 完成前如实运行并汇报 pnpm check、pnpm build 等验证结果。
 - 我当前没有指定新任务时，请先确认要做的范围和是否需要我先看某部分代码。
 ```
@@ -28,14 +28,14 @@
 
 ## 1. 项目一句话
 
-**SVG Studio** 是一个免费在线 SVG 创意生成器：基于 Next.js App Router 的静态站点，包含营销首页、生成器索引、四个实时 SVG 编辑器（Blob / Wave / Gradient / Pattern Studio），支持确定性种子、6 种艺术指导风格、24 套策展预设、Pattern Studio 的 8 大图案家族 / 24 套图案预设 / 无缝 tile、实时预览与独立 SVG / PNG 下载。
+**SVG Studio** 是一个免费在线 SVG 创意生成器：基于 Next.js App Router 的静态站点，包含营销首页、生成器索引、四个实时 SVG 编辑器（Blob / Wave / Gradient / Pattern Studio），支持确定性种子、6 种艺术指导风格、24 套策展预设、Pattern Studio 的 8 大图案家族 / 24 套图案预设 / 无缝 tile / AI 助手（DeepSeek，对话调参与 Generate 模式）、实时预览与独立 SVG / PNG 下载。
 
 - GitHub 仓库：<https://github.com/miyagi333/web_SVG>（main；2026-12-26 从旧云电脑迁移，已替换原 tcg-game 残留内容）
 - 在线地址：<https://a312ec934a6473a83.app.workbuddy.host/?sharecode=FZA5YIEIYZ>
 - Showcase：<https://a312ec934a6473a83.app.workbuddy.host/showcase/?sharecode=FZA5YIEIYZ>
 - 离线包：`/workspace/svg-studio-static.zip`（约 1.5 MB，解压后打开 `index.html`，资源为相对路径）
 - 在线部署产物：`/workspace/svg-studio/out`
-- Cloudflare Workers 部署：`wrangler.jsonc`（`name: web-svg`，`assets.directory: ./out`，`not_found_handling: 404-page`）；构建命令 `pnpm build`、部署命令 `npx wrangler deploy`；`wrangler` 已加入 devDependencies，`pnpm-workspace.yaml` 用 `allowBuilds` 允许 `esbuild`/`workerd` 安装脚本；本地可用 `pnpm build && pnpm exec wrangler deploy --dry-run` 验证。
+- Cloudflare Workers 部署：`wrangler.jsonc`（`name: web-svg`，`main: worker/index.ts`，`assets.directory: ./out`，`assets.binding: ASSETS`，`run_worker_first: ["/api/*"]`，`not_found_handling: 404-page`）；构建命令 `pnpm build`、部署命令 `npx wrangler deploy`；`wrangler` 已加入 devDependencies，`pnpm-workspace.yaml` 用 `allowBuilds` 允许 `esbuild`/`workerd` 安装脚本。**生产必须配置 Cloudflare Secret `DEEPSEEK_API_KEY`**；本地用被 git 忽略的 `.dev.vars`，`pnpm build && pnpm exec wrangler dev` 可同时跑静态页与 `/api/assistant`；`pnpm exec wrangler deploy --dry-run` 可干跑验证。
 - `file://` 离线产物：`/workspace/svg-studio/offline`
 
 ---
@@ -116,6 +116,19 @@
 - 测试从 241 增至 **321 项**（16 个文件）：新增 `pattern-studio.test.ts`（71，引擎）、`pattern-studio.test.tsx`（9，编辑器 jsdom）。
 - 已执行 `pnpm format` + `pnpm check`（typecheck / eslint / prettier check / 321 tests）、`pnpm build`（31 页）、Chromium 1440/390 等视口的端到端 QA（含真实 SVG/PNG 下载、复制、其它三个生成器回归、首页链接跳转、`/generators`、`/showcase`）。
 
+### Task 7 — Pattern Studio AI 助手（DeepSeek，2026-12-30）
+
+- 用户决策：模型 DeepSeek、主要面向海外用户、只接入 Pattern Studio、同意模式 A（配置补丁而非自由 SVG）；聊天框下方增加 `Generate mode` 开关；暂不做匿名额度/IP 限制（用户明确表示测试也不想受限、注册功能尚未有）；AI 回复语言随用户输入，不强制中文。
+- 架构：Next.js 仍 `output: "export"`；新增 Cloudflare Worker `worker/index.ts` 同源提供 `POST /api/assistant`，其余请求交 `env.ASSETS.fetch(request)`；`wrangler.jsonc` 增加 `main`、`assets.binding: "ASSETS"`、`run_worker_first: ["/api/*"]`。
+- 服务端（`src/lib/assistant/server.ts` + `prompt.ts`）：调用 `https://api.deepseek.com/chat/completions`（默认 `deepseek-chat`，`DEEPSEEK_MODEL` / `DEEPSEEK_BASE_URL` 可覆盖），`response_format: { type: "json_object" }`，系统提示内嵌 8 家族 / 24 预设 / 12 调色板目录、参数范围与当前配置；回复 JSON 用引擎同款 Zod 校验，失败（非法 JSON、非法 patch、preset/family 不匹配、patch 无法套用）自动带纠错信息重试 1 次，仍失败返回 502。超时 25s，请求体上限 128KB，消息最多 20 条 / 单条 8000 字符。
+- 两种模式（`src/lib/assistant/schema.ts`、`patch.ts`、`src/store/assistant-store.ts`）：
+  - **Chat（默认）**：模型返回 `{ reply, patch }`；`patch` 只含变更字段。`applyAssistantPatch()` 支持 preset 基准（保当前画布尺寸）、仅改 family 时自动首个策展预设、`background: null` 移除背景、overrides，最终经 `patternConfigSchema` 校验。有效且产生变化时通过 editor store 新增的 `setPatternConfig()` 写入（预览与右侧控件实时同步），消息显示变更摘要与一步 Undo；`patch: null` 只回复文字不改配置。
+  - **Generate mode（输入框下方开关）**：模型返回完整 `{ config }`；面板只显示格式化 JSON 代码块 + Copy + Apply to generator（不自动应用），Apply 后可 Undo；关闭开关恢复 Chat 并保留会话历史。
+- 前端：`src/components/editor/assistant-panel.tsx`（对话 log、示例提示词、输入框、Generate mode 开关、代码块、Copy/Apply/Undo、错误提示与 Retry）；`generator-editor.tsx` 仅 pattern 右侧卡片顶部增加 `Controls / AI assistant` pills tab（默认仍 Controls，旧测试保持通过）；复制 helper 抽到 `src/lib/editor/clipboard.ts` 并被两者复用。
+- 本地密钥：`.dev.vars`（已加入 `.gitignore`，**不提交**）包含 `DEEPSEEK_API_KEY`；生产需在 Cloudflare Worker 设置 Secret `DEEPSEEK_API_KEY`（未配置时接口返回 503 "AI assistant is not configured yet."，静态站仍正常）。
+- 测试从 321 增至 **348 项**（19 个文件）：新增 `src/lib/assistant/__tests__/patch.test.ts`（9）、`server.test.ts`（11，mock fetch 验证请求形状、重试与错误映射）、`src/components/editor/__tests__/assistant-panel.test.tsx`（7，jsdom 验证双模式、撤销、复制/应用、切换模式、错误重试、仅 Pattern 可用）。
+- 验证：`pnpm check`（348 tests）、`pnpm build`（31 页）、`pnpm exec wrangler deploy --dry-run`；本地 `wrangler dev` 以真实 DeepSeek key 测通 Chat 与 Generate（约 0.9s/次）；Chromium 1440/390/375/768/1024/1280/1920 QA（真实对话应用与撤销、控件同步、Generate 复制/应用/撤销、移动端真实对话、其它生成器回归、无 console 报错、无横向溢出）。
+
 ---
 
 ## 4. 目录结构速览
@@ -123,10 +136,13 @@
 ```text
 /workspace/svg-studio
 ├── HANDOFF.md                  # 本文档
-├── README.md                   # 项目说明（已更新至 Task 5）
+├── README.md                   # 项目说明（已更新至 Task 7）
 ├── next.config.ts              # export / trailingSlash / typedRoutes
+├── wrangler.jsonc              # Cloudflare Worker + ASSETS（/api/* 走 Worker）
 ├── package.json                # scripts + 依赖
 ├── vitest.config.ts
+├── worker/
+│   └── index.ts                # POST /api/assistant + 其余交 env.ASSETS
 ├── scripts/
 │   ├── make-offline.mjs        # out/ → offline/，把 /_next 绝对路径改为相对
 │   └── serve-static.mjs        # pnpm start 用的静态服务器
@@ -155,10 +171,14 @@
     │       ├── wave-controls.tsx      # WaveControls + WaveAdvancedControls（Frequency）
     │       ├── gradient-controls.tsx  # GradientColorsControls / GradientControls / GradientAdvancedControls
     │       ├── pattern-controls.tsx   # PatternControls（家族/预设/调色板外的参数）+ PatternAdvancedControls
-    │       └── __tests__/             # generator-editor.test.tsx（28）、pattern-studio.test.tsx（9）
+    │       ├── assistant-panel.tsx    # AI 助手聊天/生成双模式面板（Task 7）
+    │       └── __tests__/             # generator-editor.test.tsx（28）、pattern-studio.test.tsx（9）、assistant-panel.test.tsx（7）
     ├── config/                 # site.ts, navigation.ts, generators.ts（Zod 校验）
     ├── engine/                 # 纯 TS 生成引擎，详见第 5 节
     ├── lib/
+    │   ├── assistant/          # schema / patch / prompt / server / client（Task 7）
+    │   │   └── __tests__/      # patch.test.ts（9）、server.test.ts（11）
+    │   ├── editor/clipboard.ts # 剪贴板复制 helper（Task 7 抽取）
     │   ├── editor/config.ts    # 编辑器默认值/随机化/风格预设应用/Pattern 预设应用与重置
     │   ├── editor/export.ts    # SVG/PNG Blob 生成与下载（Task 6）
     │   ├── showcase.ts         # Showcase 数据构建（Task 5）
@@ -166,7 +186,8 @@
     │   └── utils.ts            # cn()
     ├── schemas/                # generator.ts / navigation.ts / site.ts
     └── store/
-        ├── editor-store.ts     # 编辑器 Zustand store
+        ├── editor-store.ts     # 编辑器 Zustand store（Task 7 新增 setPatternConfig）
+        ├── assistant-store.ts  # Pattern Studio AI 会话 store（Task 7）
         └── ui-store.ts         # UI 状态
 ```
 
@@ -288,7 +309,8 @@
   - 顶部操作：Randomize（`Dices`）、Reset（`RotateCcw`）在预览卡头部；tab 行右侧：Copy SVG、Download SVG、Download PNG（导出中显示 "Exporting PNG…"，失败显示 `role="alert"` 文案并保留 SVG 下载）。
   - 预览下方 badges：风格名、Pattern 的家族名（`{Family} family`）、`Preset · {preset name}`（有 preset 时）、实际输出 `width × height`、seed；右侧提示 `Updates as you edit` 或 tile 模式的 `Seamless tile output`。
   - Controls 顺序（`<Separator />` 分隔）：`StylePicker` → Colours（`ColorListControl`；pattern 追加 Palettes `PalettePicker`）或 `GradientColorsControls` → `BackgroundControl` → `CanvasSizeControl` → 主参数（`BlobControls` / `WaveControls` / `GradientControls` / `PatternControls`）→ `AdvancedSection`（`BlobAdvancedControls` / `WaveAdvancedControls` / `GradientAdvancedControls` / `PatternAdvancedControls`）→ `SeedControl`。
-  - 文件名 `${id}-${fileSeed}.svg` / `.png`；复制支持 `navigator.clipboard` 和 fallback `execCommand`。
+  - 文件名 `${id}-${fileSeed}.svg` / `.png`；复制 helper 在 `src/lib/editor/clipboard.ts`（`navigator.clipboard` + `execCommand` fallback）。
+  - Task 7：仅 `id === "pattern"` 时右侧卡片顶部显示 `role="tablist" aria-label="Pattern Studio panel"`，含 `Controls` / `AI assistant` 两个 tab；默认 `Controls`（状态按 generator id 保存在 `panelByGenerator`，无 effect setState），切到 `AI assistant` 挂载 `AssistantPanel`（卸载后会话保存在 assistant store）。
 - `src/components/editor/style-picker.tsx`（Task 5）：`ControlSection title="Style"`，`role="group" aria-label="Style"` 3 列 6 按钮，`aria-pressed`；点击 `setStyle(generatorId, style)`。
 - `src/components/editor/controls.tsx`（Task 6 扩展）：`ControlSection`、`RangeControl`、`NumberField`、`SegmentedControl`、`Switch`、`ColorField`、`ColorListControl`（色块 `size-8 rounded-[10px]`、移除按钮 `size-7`）、`ShapePicker`、`PalettePicker`（3 列色条，`role="group" aria-label="Colour palettes"`，按钮 `aria-label={name}` + `aria-pressed`）、`AdvancedSection`（`<details open>` + summary）。
 - `canvas-controls.tsx`：`BackgroundControl`（switch "Background" + ColorField "Background colour"）、`CanvasSizeControl`（presets + Width/Height）、`SeedControl`；保留 `CanvasControls` 组合导出。
@@ -297,6 +319,18 @@
 - `gradient-controls.tsx`：`GradientColorsControls`（stops 增删改）+ `GradientControls`（type + linear Angle）+ `GradientAdvancedControls`（radial 时 Centre X/Y/Radius）。
 - `pattern-controls.tsx`（Task 6 重写）：`PatternControls` = 家族（4 列，`aria-label="Pattern family"`）→ 预设（3 列缩略图，`aria-label="Pattern presets"`，每按钮 `aria-label={preset.name}`，内嵌 `generateSvg` 240×160 SVG）→ Pattern（仅 geometric 家族显示 ShapePicker；Scale / Density / Spacing）。`handleFamilyChange`：点击其它家族套用该家族首个预设；点击当前家族且尚无 preset 时也套用首个预设（已有 preset 则不重置用户微调）。`PatternAdvancedControls` = Rotation / Complexity / Seamless tile（switch，`aria-labelledby="pattern-tile-label"`）。
 - `src/lib/editor/export.ts`（Task 6 新增）：`svgToBlob(svg)`、`downloadBlob(blob, filename)`、`svgToPngBlob(svg, width, height)`（Blob URL/data URL → `Image` → `<canvas>` → `canvas.toBlob`，失败 reject）。
+
+### 6.4 AI 助手（Task 7）
+
+- `src/lib/assistant/schema.ts`：`assistantRequestSchema`（mode `chat|generate`、messages 1–20 条、config `patternConfigSchema`）；`patternPatchSchema`（只允许 family / preset / shape / colors / background(null=透明) / spacing / scale / density / rotation / complexity / tile / width / height / seed，strict，preset 必须存在，seed 经 `seedSchema` 归一化）；`chatModelResponseSchema` / `generateModelResponseSchema` / 前端响应/错误 schema。
+- `src/lib/assistant/patch.ts`：`applyAssistantPatch(current, patch)`（preset 为基准保画布；仅 family 变更自动该家族首个预设；`background: null` 删除背景；最终 `patternConfigSchema.safeParse`；返回 `{ config, changes }` 或 `null`）；`describePatternChanges(before, after)` 生成 `Family → Memphis` 等摘要（顺序：style、family、preset、colours、background、shape、spacing、scale、density、rotation、complexity、tile、canvas、seed）。
+- `src/lib/assistant/prompt.ts`：基于 `PATTERN_FAMILY_LIST` / `PATTERN_PRESETS` / `PATTERN_PALETTES` 动态拼系统提示（Chat 返回 `{reply,patch}`；Generate 返回 `{config}`，透明背景省略 `background`）；`buildDeepSeekMessages()` 把当前完整配置放入 system 消息。
+- `src/lib/assistant/server.ts`：`handleAssistantRequest(request, env, fetchImpl = fetch)`（纯 Request/Response，可单测）；校验方法/大小/JSON/Zod/最后一条为 user；读取 `env.DEEPSEEK_API_KEY`（缺 503）、`DEEPSEEK_MODEL`、`DEEPSEEK_BASE_URL`；调用 DeepSeek（`response_format: json_object`，Chat max_tokens 900 / Generate 1400，temperature 0.5 / 0.8，AbortController 25s）；解析 JSON（容忍 ```json 围栏）→ 校验 → Chat 验证 patch 可套用 / Generate 验证 `preset` 存在且 family 匹配；失败附带纠错反馈重试 1 次；错误码：405/400/413/503/504/502/500，带 `cache-control: no-store`；**故意未做 IP/额度限制**（用户要求）。
+- `src/lib/assistant/client.ts`：`requestAssistant(input)` POST `/api/assistant`；`AssistantRequestError(status)`；解析 chat/generate 响应及错误。
+- `worker/index.ts`：path 为 `/api/assistant`（或带尾斜杠）走 `handleAssistantRequest`，其余 `env.ASSETS.fetch`；`Env extends AssistantEnv { ASSETS }`，不引入 `@cloudflare/workers-types`。
+- `src/store/assistant-store.ts`：状态 `messages`、`draft`、`generateMode`、`pending`、`error`、`lastFailedRequest`、`lastApplied`；actions `setDraft`、`setGenerateMode`、`send(text?)`、`retry()`、`applyGenerated(messageId)`、`undoLastApply()`、`reset()`。历史最多带最近 12 条；请求 token 防竞态；Chat 成功自动 apply patch 并设 `lastApplied`；Generate 仅入消息；错误保留用户消息 + Retry。
+- `src/components/editor/assistant-panel.tsx`：`role="log" aria-label="AI conversation"`；消息 `data-role=user|assistant`、Generate 消息 `data-mode="generate"`；示例提示 chips 填 draft；代码块 `aria-label="Generated pattern configuration"`，Copy（`copyToClipboard`，1.6s Copied）/ Apply to generator / Undo；Chat 显示变更摘要 + Undo；错误 `role="alert"` + Retry；输入框 `aria-label="Message AI assistant"`（label sr-only），Enter 发送、Shift+Enter 换行、maxLength 2000；底部 `Switch labelledBy="pattern-generate-mode-label"` 文案 `Generate mode`，右侧状态 `Chat & adjust` / `Config code only`；Generate 时显示说明文案；`data-testid="generator-preview"` / `svg-output` 未动。
+- `src/lib/editor/clipboard.ts`：共享复制 helper（原 `generator-editor.tsx` 内部实现移出）。
 
 ---
 
@@ -322,7 +356,7 @@
 
 ## 8. 测试体系与最近验证记录
 
-### 8.1 测试文件（16 个文件，321 项，全部通过）
+### 8.1 测试文件（19 个文件，348 项，全部通过）
 
 引擎层 10 个文件 223 项：
 
@@ -338,7 +372,7 @@
 - `src/engine/__tests__/svg.test.ts`（11）
 - 辅助：`src/engine/__tests__/helpers.ts`（`findXmlProblems`、`expectValidSvg`、`pathNumbers`、`pathPoints`）
 
-编辑器 / store / Showcase 6 个文件 98 项：
+编辑器 / store / Showcase / AI 助手 9 个文件 125 项：
 
 - `src/lib/editor/__tests__/config.test.ts`（29）
 - `src/lib/editor/__tests__/style-presets.test.ts`（18，Task 5 新增）
@@ -346,6 +380,9 @@
 - `src/components/editor/__tests__/pattern-studio.test.tsx`（9，Task 6 新增；jsdom，mock `@/lib/editor/export`：默认 Preview tab / Code 切换、控件标题顺序、8 家族逐一检查、预设切换保画布、调色板与颜色编辑、透明背景、Randomize/Reset、seed 复现、tile 与高级参数、PNG 导出调用）
 - `src/store/__tests__/editor-store.test.ts`（10）
 - `src/lib/__tests__/showcase.test.ts`（4）
+- `src/lib/assistant/__tests__/patch.test.ts`（9，Task 7 新增：patch schema 严校验、预设/家族/透明背景合并、不可变性与变更摘要）
+- `src/lib/assistant/__tests__/server.test.ts`（11，Task 7 新增：请求校验/413/503、DeepSeek 请求体与目录提示、fenced JSON、无效 patch/无法套用/不匹配 Generate 的重试与 502、网络失败快速 502）
+- `src/components/editor/__tests__/assistant-panel.test.tsx`（7，Task 7 新增；jsdom，mock client 与 clipboard：仅 Pattern 有 AI tab、Chat 应用+Undo、无 patch 不改配置、Generate 复制/应用/Undo、关掉 Generate 恢复 Chat 且保留历史、错误 Retry 不重复用户消息、示例草稿跨 tab 保留）
 
 Task 5 新增测试覆盖：
 
@@ -361,20 +398,23 @@ Task 5 新增测试覆盖：
 - Showcase 数据覆盖 4×6、每卡 3 例均合法且确定；
 - UI 风格选择器切换（保留宽高/seed、`aria-pressed`、输出同步）、Randomize 保留风格、Reset 恢复当前风格 preset、Blob Grain texture 开关。
 
-### 8.2 最近一次验证（Task 6，2026-12-26 20:30 左右）
+### 8.2 最近一次验证（Task 7，2026-12-30 21:00 左右）
 
-- `pnpm format` + `pnpm check`：通过（`next typegen`、`tsc --noEmit`、ESLint、Prettier check、Vitest **16 files / 321 tests passed**）。
-- `pnpm build`：通过（Next 16.5.3 静态导出 31 个页面，含 `/generators/pattern`、`/showcase`）。
-- 浏览器端到端 QA（Python Playwright + `/usr/bin/chromium --no-sandbox`，`python3 -m http.server 4173 -d out`，验证后已停服；截图/脚本在 `/root/.codebuddy/artifact/2f8a7d30-9c21-4f0b-1da7-6c7d6677a000/qa/`，非项目源码）：
-  - 默认 Preview tab 选中、Code 面板隐藏且切换正常；桌面 1440 无横向溢出、无 console/pageerror。
-  - 8 家族逐一点击均自动套用首个预设（Prism Grid / Quiet Arcs / Meadow Vine / Vortex / Dessau / Girih Gold / Groovy Sun / Confetti Club），输出均合法且 8 份 SVG 互异（1.3k–5.8k 字符、id 唯一、`url(#…)` 全解析、无 NaN/undefined）。
-  - Memphis 预设切换（Squiggle Pop）更新输出与徽章；Colour palettes 共 12 个，Neon Circuit 生效；单色编辑为 `#ff3366` 写入输出；Background 开关切换透明（SVG 内容变化且 `aria-checked=false`）。
-  - Randomize 保留 Memphis 家族并生成合法 SVG；Seed 输入 `repro-seed-42`→改 `other-seed`→改回，输出字节完全一致；Reset 回预设默认（seed `squiggle-pop`）。
-  - Advanced：Rotation 90 写入 `patternTransform="rotate(90 96 96)"`；Complexity 9 合法（Memphis 模件数在 complexity≥6 后饱和为 4）；Seamless tile 输出 208×208 方形单 tile，徽章显示 208×208 且提示 "Seamless tile output"。
-  - 导出：Download SVG → `pattern-squiggle-pop.svg`（3966 字符，合法）；Download PNG → `pattern-squiggle-pop.png`（94 KB，PNG 签名正确，人工确认是实际渲染的图案）；Copy SVG → 按钮变 "Copied"，剪贴板内容与输出一致。
-  - 响应式矩阵（390/375/768/1024/1280/1440/1920）：横向溢出均为 0；<1024 预览在上、控件在下（stacked）；≥1024 并排且 1440 时预览内容宽 724px。
-  - 其它生成器回归：blob / wave / gradient 默认 Preview、Code 切换正常，桌面与 390 移动无溢出、无报错，均有 Download PNG。
-  - 页面：`/generators/` 与 `/` 均提及 Pattern Studio 且无报错；首页卡片缩略图为真实引擎生成的 `pattern-memphis-tile-*` 图案，链接 `/generators/pattern/` 可正常跳转；`/showcase/` pattern section 6 张卡片、主预览 id 为 `pattern-tile-*` 且全部合法。
+- `pnpm format` + `pnpm check`：通过（`next typegen`、`tsc --noEmit`、ESLint、Prettier check、Vitest **19 files / 348 tests passed**）。
+- `pnpm build`：通过（Next 16.5.3 静态导出 31 个页面）。
+- `pnpm exec wrangler deploy --dry-run`：通过，读取 `out/` 189 文件并打包 Worker（绑定 `ASSETS`；`DEEPSEEK_API_KEY` 为本地 Secret，不写入代码）。
+- 本地真实模型联调（`pnpm exec wrangler dev --ip 127.0.0.1 --port 8787`，`.dev.vars` 中配置真实 key，测完已停服）：
+  - `POST /api/assistant` Chat：HTTP 200，约 0.9s；请求 "sparse purple Memphis... transparent background" 返回合法 patch（`family: memphis`、`preset: confetti-club`、`colors` 4 色、`background: null`、`density: 0.3`）。
+  - Generate：HTTP 200，约 0.9s；返回完整 config（`family: minimal`、`preset: ink-rings`、`rotation: 12` 等），通过 `patternConfigSchema` 与 preset/family 校验。
+  - 首页、`/generators/pattern/` 同源均 HTTP 200。
+- 浏览器端到端 QA（Chromium + Playwright 指向本地 `wrangler dev`，截图/脚本在 `/root/.codebuddy/artifact/2f8a7d30-9c21-4f0b-1da7-6c7d6677a000/qa/ai-*.png` 等，非项目源码）：
+  - AI 面板位于右侧 `Controls / AI assistant` tab 下，默认 Controls 不受影响；旧测试全绿。
+  - Chat：真实请求生成 Memphis 稀疏透明图案，预览/代码/徽章即时更新（`pattern-memphis-tile-*`），摘要与 Undo 出现，Undo 恢复字节一致；第二轮回 Retro + Groovy Sun + seamless tile 成功，切回 Controls 时家族按钮与 Seamless tile 开关同步为选中/开启。
+  - Generate：真实请求返回 JSON 仅展示不改预览；Copy 写入剪贴板且内容与代码块一致；Apply 后预览切换到对应家族，Applied 禁用并可 Undo 恢复；关闭 Generate 后占位符恢复 Chat 且历史保留。
+  - 移动端 390px 真实 Chat 请求正常回复；375/390/768/1024/1280/1440/1920 打开 AI 面板横向溢出均为 0；无 console/pageerror。
+  - 回归：Blob / Wave / Gradient 仍无 AI tab、Controls 正常、无溢出；首页 Pattern Studio 卡片与 `/showcase` 正常无报错。
+  - 唯一脚本层面小插曲：首次自动化读取 Copy 按钮文案过早（400ms 即读），单独复测确认 100–1000ms 内为 "Copied"、1.6s 后恢复 "Copy"，剪贴板内容正确（非产品缺陷）。
+- 生产部署注意：代码推送到 GitHub 后 Cloudflare 自动 `pnpm build` + `npx wrangler deploy`；必须在 Cloudflare 设置 Secret `DEEPSEEK_API_KEY`，否则 `/api/assistant` 返回 503 "AI assistant is not configured yet."（静态页面不受影响）。`.dev.vars` 未提交、key 不在仓库中。
 
 ---
 
@@ -390,12 +430,18 @@ pnpm lint             # eslint .
 pnpm lint:fix
 pnpm format           # prettier --write .
 pnpm format:check
-pnpm test             # vitest run（321 tests）
+pnpm test             # vitest run（348 tests）
 pnpm test:watch
 pnpm check            # typegen + tsc + eslint + prettier --check + vitest
 pnpm build            # 静态导出到 out/
 pnpm start            # 用 scripts/serve-static.mjs 预览 out/
 pnpm export:offline   # next build + scripts/make-offline.mjs → offline/（file:// 相对路径）
+
+# Task 7：带 AI 的本地与部署（真实 key 放 .dev.vars，已被 gitignore）
+printf 'DEEPSEEK_API_KEY=sk-...\n' > .dev.vars
+pnpm build && pnpm exec wrangler dev        # 本地静态页 + /api/assistant（真实 DeepSeek）
+pnpm exec wrangler deploy --dry-run         # 干跑验证 Worker + out/
+# 生产：Cloudflare Workers → web-svg → Settings → Variables and Secrets 添加 Secret DEEPSEEK_API_KEY
 ```
 
 注意：`pnpm check` 中 Prettier 是 `--check`，改完文件先 `pnpm format` 再 check。
@@ -440,7 +486,7 @@ node /root/.codebuddy/skills/sites/scripts/publish.js \
 
 - 首页、生成器索引、四个生成器编辑器、风格系统与 24 套预设、Showcase、离线包、在线发布。
 - 所有 31 个静态路由可构建（其中 `/generators/[slug]` 的 available 为 blob/gradient/pattern/wave；planned 生成器仍为占位：grid/icon/chart/illustration；其余模板、gallery、pricing、docs、blog、guides、faq、about、contact、brand、changelog、legal 页面均为早期占位）。
-- 本次交接时没有待修复错误，也没有未提交的半成品改动（Task 6 改动已在工作区，尚未 git commit/push）。
+- 本次交接时没有待修复错误，也没有未提交的半成品改动（Task 7 已随文档提交并推送；如需生产 AI，记得确认 Cloudflare Secret `DEEPSEEK_API_KEY` 已配置）。
 
 ### 尚未做 / 可考虑（并非已批准范围，新对话需先确认）
 
@@ -449,6 +495,7 @@ node /root/.codebuddy/skills/sites/scripts/publish.js \
 - 分享 URL / 从链接恢复配置、CSS/React 组件导出等已有 README “plannedFeatures” 提及的方向（PNG 导出已在 Task 6 实现，但目前导出的是整幅画布/单 tile 的 SVG 栅格化）。
 - Showcase 体积优化（如 72 张内联 SVG 的 1.1 MB HTML / 185 KB gzip 若成为问题）。
 - 深色模式（当前设计明确 light-only，README 已说明）。
+- AI 助手后续（新对话先确认范围）：匿名额度/IP 限流与账号体系（本次用户明确暂不做）；把 AI 扩展到 Blob/Wave/Gradient（目前仅 Pattern Studio）；流式输出；把 AI 生成配置保存/分享；自由 SVG 模式（模式 B，当前仅模式 A 配置补丁）。
 
 ---
 
@@ -470,7 +517,12 @@ node /root/.codebuddy/skills/sites/scripts/publish.js \
 11. **Pattern 预设与缩略图**：预设缩略图在 `PatternControls` 内用 `useMemo` 实时 `generateSvg("pattern", patternPresetToConfig(preset, { width:240, height:160, tile:false }))`，切换家族才重算；`aria-label` 用预设名（如 `Confetti Club`），测试用 `getByRole("group", { name: "Pattern presets" })`。家族按钮无障碍名见 `PATTERN_FAMILY_INFO[*].name`（`Islamic Geometry` 带空格）。
 12. **PNG 导出**：`svgToPngBlob` 依赖浏览器 `Image` + `<canvas>` + `canvas.toBlob`，只在浏览器可用；jsdom 测试通过 `vi.mock("@/lib/editor/export")` 验证调用参数，真实栅格化仅在 Chromium QA 验证过。`file://` 离线模式下 Blob URL 可用性未单独测试；导出失败会显示 inline `role="alert"`，不会破坏 SVG 下载。
 13. **编辑器测试细节**：`generator-editor.test.tsx` 的旧断言仍依赖 `data-testid="svg-output"` 在默认 Preview 视图下可读取（Code panel 用 `hidden` 而非卸载）、`getByRole("heading", { name: "Live preview" })` / `"Controls"`、`slider` 名称与 `responsive` 文本；新 `AdvancedSection` 为 `<details open>`，高级滑块/开关在 DOM 中可见（jsdom 下不受折叠影响）。`RangeControl` 的 range input 在真实浏览器被自定义样式隐藏，Playwright 操作时用带 `value` 后缀的 number input（`getByLabel("Rotation value")`）或 `fireEvent.change`。
-14. **交接文档自身不在构建路径**（`HANDOFF.md` 位于项目根，非 `src`）；不影响 Next 构建与 Prettier（若 `pnpm format` 会格式化 md，属正常）。
+14. **AI 助手密钥与部署**：`DEEPSEEK_API_KEY` 只能放 Worker Secret（本地 `.dev.vars`，均已忽略）；不要写进前端、`wrangler.jsonc` 或文档。没有 Secret 时接口 503，UI 显示错误与 Retry，静态站不受影响。`pnpm dev`（Next dev）没有 Worker，本地测 AI 必须 `pnpm build && pnpm exec wrangler dev`；纯静态/离线包中 AI 请求会失败。
+15. **AI 输出校验与重试**：DeepSeek 仅 `response_format: json_object`，不是严格 JSON Schema；系统提示、Zod、`applyAssistantPatch` / `validateGeneratedConfig` 与“纠错重试 1 次”共同兜底。不要绕过 `patternPatchSchema`/`applyAssistantPatch` 直接把模型字段写进 store；`generate` 响应必须校验 `preset` 存在且 family 匹配（透明背景在 generate config 中省略 `background`，在 patch 中用 `null`）。
+16. **AI 面板测试细节**：`assistant-panel.test.tsx` 同时 mock `@/lib/assistant/client`（保留 `AssistantRequestError` 等 actual 导出）与 `@/lib/editor/clipboard`；`requestAssistant` 的 mock 若被重试调用两次，需用 `mockImplementation` 每次返回新的 `Response`（同一 `Response` body 只能读一次，否则会被误判为上游失败）。AI tab 默认不挂载，只在点击 `AI assistant` 后渲染，所以旧 `headingOrder()` 测试不受影响；`pattern-studio.test.tsx` 仍依赖默认 Controls 面板与 `svg-output`。
+17. **不做 IP/额度限制是当前产品决定**：`handleAssistantRequest` 只做请求体 128KB、消息 20 条、25s 超时、max_tokens 等保护；用户明确暂不加入按 IP 限流，且测试时不想被限。后续若公开推广，需先加 Cloudflare Rate Limiting / KV 限额与账号，再评估成本风险。
+
+18. **交接文档自身不在构建路径**（`HANDOFF.md` 位于项目根，非 `src`）；不影响 Next 构建与 Prettier（若 `pnpm format` 会格式化 md，属正常）。
 
 ---
 
@@ -495,6 +547,10 @@ node /root/.codebuddy/skills/sites/scripts/publish.js \
 | 编辑器默认值 / 风格切换 / 随机化 / Pattern 预设 | `src/lib/editor/config.ts`                                                                               |
 | 编辑器 store                                    | `src/store/editor-store.ts`                                                                              |
 | 编辑器外壳                                      | `src/components/editor/generator-editor.tsx`                                                             |
+| AI 助手服务端 / Worker                          | `worker/index.ts`、`src/lib/assistant/{server,schema,prompt,patch,client}.ts`                            |
+| AI 助手面板 / store                             | `src/components/editor/assistant-panel.tsx`、`src/store/assistant-store.ts`                              |
+| AI 助手测试                                     | `src/lib/assistant/__tests__/*`、`src/components/editor/__tests__/assistant-panel.test.tsx`              |
+| Cloudflare 配置                                 | `wrangler.jsonc`                                                                                         |
 | 风格选择器                                      | `src/components/editor/style-picker.tsx`                                                                 |
 | Blob 纹理开关                                   | `src/components/editor/blob-controls.tsx`                                                                |
 | Showcase 数据 / 页面                            | `src/lib/showcase.ts`、`src/app/showcase/page.tsx`                                                       |

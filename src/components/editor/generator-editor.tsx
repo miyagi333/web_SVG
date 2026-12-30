@@ -1,7 +1,18 @@
 "use client";
 
 import * as React from "react";
-import { Check, Code, Copy, Dices, Download, Eye, ImageDown, RotateCcw } from "lucide-react";
+import {
+  Check,
+  Code,
+  Copy,
+  Dices,
+  Download,
+  Eye,
+  ImageDown,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,10 +27,12 @@ import {
   type CanvasConfig,
   type GeneratorId,
 } from "@/engine";
+import { copyToClipboard } from "@/lib/editor/clipboard";
 import { downloadBlob, svgToBlob, svgToPngBlob } from "@/lib/editor/export";
 import { useEditorStore } from "@/store/editor-store";
 import { cn } from "@/lib/utils";
 
+import { AssistantPanel } from "./assistant-panel";
 import { BlobAdvancedControls, BlobControls } from "./blob-controls";
 import { BackgroundControl, CanvasSizeControl, SeedControl } from "./canvas-controls";
 import { AdvancedSection, ColorListControl, ControlSection, PalettePicker } from "./controls";
@@ -37,37 +50,8 @@ function safeFileSeed(seed: string): string {
   return cleaned || "seed";
 }
 
-function fallbackCopy(text: string): boolean {
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-  let copied = false;
-  try {
-    copied = document.execCommand("copy");
-  } catch {
-    copied = false;
-  }
-  textarea.remove();
-  return copied;
-}
-
-async function copyToClipboard(text: string): Promise<boolean> {
-  if (typeof navigator.clipboard?.writeText === "function") {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to the legacy path (e.g. non-secure file:// previews).
-    }
-  }
-  return fallbackCopy(text);
-}
-
 type EditorView = "preview" | "code";
+type ControlPanel = "controls" | "assistant";
 
 /**
  * Interactive editor mounted on `/generators/[slug]` for generators that have
@@ -82,9 +66,17 @@ export function GeneratorEditor({ id }: { id: GeneratorId }) {
   const reset = useEditorStore((state) => state.reset);
 
   const [view, setView] = React.useState<EditorView>("preview");
+  const [panelByGenerator, setPanelByGenerator] = React.useState<
+    Partial<Record<GeneratorId, ControlPanel>>
+  >({});
   const [copyState, setCopyState] = React.useState<"idle" | "copied" | "error">("idle");
   const [pngState, setPngState] = React.useState<"idle" | "exporting" | "error">("idle");
   const copyTimer = React.useRef<number | null>(null);
+  const hasAssistant = id === "pattern";
+  const panel = panelByGenerator[id] ?? "controls";
+  const setPanel = (next: ControlPanel) => {
+    setPanelByGenerator((previous) => ({ ...previous, [id]: next }));
+  };
 
   const generated = React.useMemo(() => {
     try {
@@ -323,74 +315,135 @@ export function GeneratorEditor({ id }: { id: GeneratorId }) {
       </div>
 
       <Card className="min-w-0 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto">
-        <CardHeader className="border-b border-border">
-          <CardTitle className="text-base">Controls</CardTitle>
-          <CardDescription>
-            Tune the generator and the preview updates in real time.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5 pt-5">
-          <StylePicker generatorId={id} />
-          <Separator />
+        {hasAssistant ? (
+          <div className="border-b border-border px-4 py-3">
+            <div
+              role="tablist"
+              aria-label="Pattern Studio panel"
+              className="inline-flex rounded-full border border-border bg-surface p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                id="pattern-panel-tab-controls"
+                aria-controls="pattern-panel-controls"
+                aria-selected={panel === "controls"}
+                onClick={() => setPanel("controls")}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-[background-color,color,box-shadow] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+                  panel === "controls"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                Controls
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="pattern-panel-tab-assistant"
+                aria-controls="pattern-panel-assistant"
+                aria-selected={panel === "assistant"}
+                onClick={() => setPanel("assistant")}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-[background-color,color,box-shadow] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+                  panel === "assistant"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                AI assistant
+              </button>
+            </div>
+          </div>
+        ) : null}
 
-          {hasColors ? (
-            <>
-              <ColorListControl
-                title="Colours"
-                colors={config.colors}
-                min={1}
-                max={id === "blob" ? 4 : 6}
-                onChange={(colors) => updateConfig(id, { colors } as never)}
-              />
-              {id === "pattern" ? (
-                <ControlSection
-                  title="Palettes"
-                  description="Curated colour combinations — pick one, then fine-tune above."
-                >
-                  <PalettePicker
-                    palettes={PATTERN_PALETTES}
-                    activeColors={config.colors}
-                    onSelect={(colors) => updateConfig("pattern", { colors })}
+        {hasAssistant && panel === "assistant" ? (
+          <div
+            role="tabpanel"
+            id="pattern-panel-assistant"
+            aria-labelledby="pattern-panel-tab-assistant"
+          >
+            <AssistantPanel />
+          </div>
+        ) : (
+          <div
+            role={hasAssistant ? "tabpanel" : undefined}
+            id={hasAssistant ? "pattern-panel-controls" : undefined}
+            aria-labelledby={hasAssistant ? "pattern-panel-tab-controls" : undefined}
+          >
+            <CardHeader className="border-b border-border">
+              <CardTitle className="text-base">Controls</CardTitle>
+              <CardDescription>
+                Tune the generator and the preview updates in real time.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5 pt-5">
+              <StylePicker generatorId={id} />
+              <Separator />
+
+              {hasColors ? (
+                <>
+                  <ColorListControl
+                    title="Colours"
+                    colors={config.colors}
+                    min={1}
+                    max={id === "blob" ? 4 : 6}
+                    onChange={(colors) => updateConfig(id, { colors } as never)}
                   />
-                </ControlSection>
+                  {id === "pattern" ? (
+                    <ControlSection
+                      title="Palettes"
+                      description="Curated colour combinations — pick one, then fine-tune above."
+                    >
+                      <PalettePicker
+                        palettes={PATTERN_PALETTES}
+                        activeColors={config.colors}
+                        onSelect={(colors) => updateConfig("pattern", { colors })}
+                      />
+                    </ControlSection>
+                  ) : null}
+                  <Separator />
+                </>
               ) : null}
+
+              {id === "gradient" ? (
+                <>
+                  <GradientColorsControls />
+                  <Separator />
+                </>
+              ) : null}
+
+              <BackgroundControl config={config} onChange={patchConfig} />
               <Separator />
-            </>
-          ) : null}
 
-          {id === "gradient" ? (
-            <>
-              <GradientColorsControls />
+              <CanvasSizeControl config={config} onChange={patchConfig} />
               <Separator />
-            </>
-          ) : null}
 
-          <BackgroundControl config={config} onChange={patchConfig} />
-          <Separator />
+              {id === "blob" ? <BlobControls /> : null}
+              {id === "wave" ? <WaveControls /> : null}
+              {id === "gradient" ? <GradientControls /> : null}
+              {id === "pattern" ? <PatternControls /> : null}
 
-          <CanvasSizeControl config={config} onChange={patchConfig} />
-          <Separator />
+              {hasAdvanced ? (
+                <>
+                  <Separator />
+                  <AdvancedSection>
+                    {id === "blob" ? <BlobAdvancedControls /> : null}
+                    {id === "wave" ? <WaveAdvancedControls /> : null}
+                    {id === "gradient" ? <GradientAdvancedControls /> : null}
+                    {id === "pattern" ? <PatternAdvancedControls /> : null}
+                  </AdvancedSection>
+                </>
+              ) : null}
 
-          {id === "blob" ? <BlobControls /> : null}
-          {id === "wave" ? <WaveControls /> : null}
-          {id === "gradient" ? <GradientControls /> : null}
-          {id === "pattern" ? <PatternControls /> : null}
-
-          {hasAdvanced ? (
-            <>
               <Separator />
-              <AdvancedSection>
-                {id === "blob" ? <BlobAdvancedControls /> : null}
-                {id === "wave" ? <WaveAdvancedControls /> : null}
-                {id === "gradient" ? <GradientAdvancedControls /> : null}
-                {id === "pattern" ? <PatternAdvancedControls /> : null}
-              </AdvancedSection>
-            </>
-          ) : null}
-
-          <Separator />
-          <SeedControl config={config} onChange={patchConfig} />
-        </CardContent>
+              <SeedControl config={config} onChange={patchConfig} />
+            </CardContent>
+          </div>
+        )}
       </Card>
     </div>
   );

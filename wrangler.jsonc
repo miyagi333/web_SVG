@@ -1,8 +1,11 @@
 {
   "name": "web-svg",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-29",
   "assets": {
     "directory": "./out",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
   },
